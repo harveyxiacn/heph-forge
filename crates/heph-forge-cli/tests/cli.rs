@@ -40,7 +40,10 @@ fn presets_lists_names_and_json() {
         assert!(text.contains(name), "{text}");
     }
     let v = stdout_json(&run_ok(bin().args(["presets", "--json"])));
-    assert_eq!(v["presets"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        v["presets"].as_array().unwrap().len(),
+        heph_forge::assets::BUILTIN_RECIPE_NAMES.len()
+    );
     assert_eq!(v["presets"][1]["recipe"]["name"], "kart_chassis");
 }
 

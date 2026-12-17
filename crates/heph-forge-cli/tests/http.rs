@@ -37,7 +37,10 @@ async fn presets_endpoint_lists_recipes() {
     );
     let v: Value = serde_json::from_slice(&body).unwrap();
     let presets = v["presets"].as_array().unwrap();
-    assert_eq!(presets.len(), 3);
+    assert_eq!(
+        presets.len(),
+        heph_forge::assets::BUILTIN_RECIPE_NAMES.len()
+    );
     assert!(presets.iter().all(|p| p["recipe"]["root"].is_object()));
 }
 
