@@ -1,15 +1,25 @@
 //! Built-in standard procedural asset recipes.
 //!
-//! Three showcase recipes cover every modeling feature of the kernel:
+//! Six built-in recipes cover every modeling feature of the kernel:
 //! - [`gate_arch`](GATE_ARCH_JSON): race-track arch gate (SDF subtraction, arrays, mirrors, PBR materials).
 //! - [`kart_chassis`](KART_CHASSIS_JSON): low-poly kart body (SDF boolean cut-outs, composition, mirrored wheels).
 //! - [`spatial_pedestal`](SPATIAL_PEDESTAL_JSON): XR spatial interaction pedestal (SDF smooth union, rotational array, glow materials).
+//! - [`sci_fi_crate`](SCI_FI_CRATE_JSON): chamfered supply crate (SDF intersect + subtract, recessed panels, ribs, glow strips).
+//! - [`medieval_tower`](MEDIEVAL_TOWER_JSON): tower with arched doorway, crenellation ring and conical roof.
+//! - [`mech_drone`](MECH_DRONE_JSON): quad-rotor drone (sphere core, rotational arm array, lens, thruster).
 
 use crate::error::{ForgeError, Result};
 use crate::recipe::ForgeRecipe;
 
 /// Names of all built-in recipes in their canonical order.
-pub const BUILTIN_RECIPE_NAMES: [&str; 3] = ["gate_arch", "kart_chassis", "spatial_pedestal"];
+pub const BUILTIN_RECIPE_NAMES: [&str; 6] = [
+    "gate_arch",
+    "kart_chassis",
+    "spatial_pedestal",
+    "sci_fi_crate",
+    "medieval_tower",
+    "mech_drone",
+];
 
 /// Race-track gate arch.
 pub const GATE_ARCH_JSON: &str = r#"{
@@ -284,12 +294,271 @@ pub const SPATIAL_PEDESTAL_JSON: &str = r#"{
   }
 }"#;
 
+/// Sci-fi supply crate: chamfered body, recessed panels with reinforcing ribs, glowing status strips.
+pub const SCI_FI_CRATE_JSON: &str = r#"{
+  "name": "sci_fi_crate",
+  "version": 1,
+  "materials": [
+    { "name": "crate_hull", "baseColor": [0.16, 0.19, 0.22, 1.0], "metallic": 0.80, "roughness": 0.45 },
+    { "name": "crate_trim", "baseColor": [0.78, 0.50, 0.12, 1.0], "metallic": 0.65, "roughness": 0.40 },
+    { "name": "crate_glow", "baseColor": [0.04, 0.20, 0.10, 1.0], "metallic": 0.10, "roughness": 0.30, "emissive": [0.15, 1.0, 0.45] }
+  ],
+  "surface": { "smoothingAngle": 28.0, "uvScale": 1.0 },
+  "root": {
+    "kind": "group",
+    "children": [
+      {
+        "kind": "sdfSubtract",
+        "resolution": 60,
+        "material": "crate_hull",
+        "children": [
+          {
+            "kind": "sdfIntersect",
+            "children": [
+              { "kind": "box", "size": [1.2, 0.8, 0.8] },
+              { "kind": "transform", "rotation": [0.0, 0.0, 45.0], "child": { "kind": "box", "size": [1.27, 1.27, 2.0] } },
+              { "kind": "transform", "rotation": [45.0, 0.0, 0.0], "child": { "kind": "box", "size": [2.0, 0.92, 0.92] } },
+              { "kind": "transform", "rotation": [0.0, 45.0, 0.0], "child": { "kind": "box", "size": [1.2, 2.0, 1.2] } }
+            ]
+          },
+          {
+            "kind": "mirror",
+            "axis": "z",
+            "child": { "kind": "transform", "translation": [0.0, 0.0, 0.40], "child": { "kind": "box", "size": [0.90, 0.46, 0.10] } }
+          },
+          {
+            "kind": "mirror",
+            "axis": "x",
+            "child": { "kind": "transform", "translation": [0.60, 0.0, 0.0], "child": { "kind": "box", "size": [0.10, 0.46, 0.46] } }
+          }
+        ]
+      },
+      {
+        "kind": "mirror",
+        "axis": "z",
+        "child": {
+          "kind": "transform",
+          "translation": [-0.30, 0.0, 0.372],
+          "child": {
+            "kind": "array",
+            "count": 3,
+            "offset": [0.30, 0.0, 0.0],
+            "child": { "kind": "box", "size": [0.06, 0.44, 0.05], "material": "crate_trim" }
+          }
+        }
+      },
+      {
+        "kind": "mirror",
+        "axis": "y",
+        "child": {
+          "kind": "mirror",
+          "axis": "z",
+          "child": { "kind": "transform", "translation": [0.0, 0.33, 0.30], "child": { "kind": "box", "size": [1.04, 0.07, 0.16], "material": "crate_trim" } }
+        }
+      },
+      {
+        "kind": "mirror",
+        "axis": "x",
+        "child": {
+          "kind": "mirror",
+          "axis": "z",
+          "child": { "kind": "transform", "translation": [0.52, -0.34, 0.31], "child": { "kind": "box", "size": [0.16, 0.12, 0.16], "material": "crate_trim" } }
+        }
+      },
+      {
+        "kind": "mirror",
+        "axis": "z",
+        "child": { "kind": "transform", "translation": [0.0, 0.26, 0.405], "child": { "kind": "box", "size": [0.70, 0.045, 0.02], "material": "crate_glow" } }
+      },
+      {
+        "kind": "mirror",
+        "axis": "x",
+        "child": { "kind": "transform", "translation": [0.605, 0.0, 0.0], "rotation": [0.0, 90.0, 0.0], "child": { "kind": "box", "size": [0.40, 0.045, 0.02], "material": "crate_glow" } }
+      },
+      {
+        "kind": "mirror",
+        "axis": "x",
+        "child": {
+          "kind": "transform",
+          "translation": [0.0, 0.43, 0.0],
+          "child": { "kind": "transform", "translation": [0.30, 0.0, 0.0], "child": { "kind": "box", "size": [0.22, 0.05, 0.10], "material": "crate_trim" } }
+        }
+      }
+    ]
+  }
+}"#;
+
+/// Medieval tower: cylindrical shaft with arched doorway, crenellation ring, conical roof.
+pub const MEDIEVAL_TOWER_JSON: &str = r#"{
+  "name": "medieval_tower",
+  "version": 1,
+  "materials": [
+    { "name": "tower_stone", "baseColor": [0.52, 0.50, 0.46, 1.0], "metallic": 0.0, "roughness": 0.92 },
+    { "name": "tower_stone_dark", "baseColor": [0.30, 0.29, 0.28, 1.0], "metallic": 0.0, "roughness": 0.95 },
+    { "name": "tower_roof", "baseColor": [0.55, 0.14, 0.10, 1.0], "metallic": 0.0, "roughness": 0.70 },
+    { "name": "tower_wood", "baseColor": [0.26, 0.15, 0.07, 1.0], "metallic": 0.0, "roughness": 0.80 },
+    { "name": "tower_window", "baseColor": [0.30, 0.20, 0.05, 1.0], "metallic": 0.0, "roughness": 0.40, "emissive": [1.0, 0.70, 0.25] }
+  ],
+  "surface": { "smoothingAngle": 40.0, "uvScale": 0.5 },
+  "root": {
+    "kind": "group",
+    "children": [
+      {
+        "kind": "sdfSubtract",
+        "resolution": 72,
+        "material": "tower_stone",
+        "children": [
+          { "kind": "transform", "translation": [0.0, 2.5, 0.0], "child": { "kind": "cylinder", "radius": 1.2, "height": 5.0, "segments": 32 } },
+          { "kind": "transform", "translation": [0.0, 0.6, 1.0], "child": { "kind": "box", "size": [0.9, 1.2, 1.0] } },
+          { "kind": "transform", "translation": [0.0, 1.2, 1.0], "rotation": [90.0, 0.0, 0.0], "child": { "kind": "cylinder", "radius": 0.45, "height": 1.0, "segments": 24 } }
+        ]
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, 5.1, 0.0],
+        "child": { "kind": "cylinder", "radius": 1.32, "height": 0.2, "segments": 32, "material": "tower_stone_dark" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, 5.425, 0.0],
+        "child": {
+          "kind": "array",
+          "count": 10,
+          "rotationStep": [0.0, 36.0, 0.0],
+          "child": { "kind": "transform", "translation": [1.15, 0.0, 0.0], "child": { "kind": "box", "size": [0.26, 0.45, 0.46], "material": "tower_stone" } }
+        }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, 6.0, 0.0],
+        "child": { "kind": "cone", "radius": 0.95, "height": 1.8, "segments": 24, "material": "tower_roof" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, 7.15, 0.0],
+        "child": { "kind": "sphere", "radius": 0.08, "segments": 12, "rings": 8, "material": "tower_stone_dark" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, 0.5, 0.60],
+        "child": { "kind": "box", "size": [0.82, 1.0, 0.08], "material": "tower_wood" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, 1.0, 0.60],
+        "rotation": [90.0, 0.0, 0.0],
+        "child": { "kind": "cylinder", "radius": 0.41, "height": 0.08, "segments": 24, "material": "tower_wood" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, 3.2, 0.0],
+        "child": {
+          "kind": "array",
+          "count": 3,
+          "rotationStep": [0.0, 120.0, 0.0],
+          "child": { "kind": "transform", "translation": [0.0, 0.0, 1.19], "child": { "kind": "box", "size": [0.14, 0.55, 0.06], "material": "tower_window" } }
+        }
+      }
+    ]
+  }
+}"#;
+
+/// Mechanical quad-rotor drone: spherical core, four arms with rotors, camera lens and thruster.
+pub const MECH_DRONE_JSON: &str = r#"{
+  "name": "mech_drone",
+  "version": 1,
+  "materials": [
+    { "name": "drone_shell", "baseColor": [0.86, 0.88, 0.90, 1.0], "metallic": 0.55, "roughness": 0.30 },
+    { "name": "drone_frame", "baseColor": [0.07, 0.08, 0.09, 1.0], "metallic": 0.85, "roughness": 0.40 },
+    { "name": "drone_lens", "baseColor": [0.02, 0.03, 0.06, 1.0], "metallic": 0.20, "roughness": 0.08 },
+    { "name": "drone_glow", "baseColor": [0.20, 0.04, 0.04, 1.0], "metallic": 0.10, "roughness": 0.30, "emissive": [1.0, 0.25, 0.10] }
+  ],
+  "surface": { "smoothingAngle": 35.0, "uvScale": 1.0 },
+  "root": {
+    "kind": "group",
+    "children": [
+      { "kind": "sphere", "radius": 0.35, "segments": 32, "rings": 20, "material": "drone_shell" },
+      {
+        "kind": "transform",
+        "translation": [0.0, -0.04, 0.0],
+        "child": { "kind": "torus", "radius": 0.36, "tube": 0.03, "segments": 40, "tubeSegments": 10, "material": "drone_frame" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, -0.04, 0.0],
+        "rotation": [0.0, 45.0, 0.0],
+        "child": {
+          "kind": "array",
+          "count": 4,
+          "rotationStep": [0.0, 90.0, 0.0],
+          "child": {
+            "kind": "group",
+            "children": [
+              {
+                "kind": "transform",
+                "translation": [0.55, 0.0, 0.0],
+                "rotation": [0.0, 0.0, 90.0],
+                "child": { "kind": "cylinder", "radius": 0.04, "height": 0.70, "segments": 12, "material": "drone_frame" }
+              },
+              {
+                "kind": "transform",
+                "translation": [0.92, 0.0, 0.0],
+                "child": { "kind": "cylinder", "radius": 0.09, "height": 0.14, "segments": 20, "material": "drone_shell" }
+              },
+              {
+                "kind": "transform",
+                "translation": [0.92, 0.11, 0.0],
+                "child": { "kind": "torus", "radius": 0.26, "tube": 0.012, "segments": 32, "tubeSegments": 8, "material": "drone_frame" }
+              },
+              {
+                "kind": "transform",
+                "translation": [0.92, 0.11, 0.0],
+                "child": { "kind": "box", "size": [0.50, 0.012, 0.05], "material": "drone_frame" }
+              },
+              {
+                "kind": "transform",
+                "translation": [0.92, 0.085, 0.0],
+                "child": { "kind": "sphere", "radius": 0.035, "segments": 12, "rings": 8, "material": "drone_glow" }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, -0.02, 0.34],
+        "rotation": [90.0, 0.0, 0.0],
+        "child": { "kind": "cylinder", "radius": 0.11, "height": 0.10, "segments": 24, "material": "drone_frame" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, -0.02, 0.395],
+        "rotation": [90.0, 0.0, 0.0],
+        "child": { "kind": "cylinder", "radius": 0.075, "height": 0.02, "segments": 24, "material": "drone_lens" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, -0.42, 0.0],
+        "child": { "kind": "cone", "radius": 0.14, "height": 0.22, "segments": 20, "material": "drone_frame" }
+      },
+      {
+        "kind": "transform",
+        "translation": [0.0, -0.545, 0.0],
+        "child": { "kind": "cylinder", "radius": 0.10, "height": 0.03, "segments": 20, "material": "drone_glow" }
+      }
+    ]
+  }
+}"#;
+
 /// Returns the raw JSON text of a built-in recipe.
 pub fn builtin_recipe_json(name: &str) -> Result<&'static str> {
     match name {
         "gate_arch" => Ok(GATE_ARCH_JSON),
         "kart_chassis" => Ok(KART_CHASSIS_JSON),
         "spatial_pedestal" => Ok(SPATIAL_PEDESTAL_JSON),
+        "sci_fi_crate" => Ok(SCI_FI_CRATE_JSON),
+        "medieval_tower" => Ok(MEDIEVAL_TOWER_JSON),
+        "mech_drone" => Ok(MECH_DRONE_JSON),
         other => Err(ForgeError::UnknownBuiltin(other.to_string())),
     }
 }
@@ -323,6 +592,21 @@ pub fn spatial_pedestal_recipe() -> ForgeRecipe {
         .expect("built-in spatial_pedestal recipe is valid")
 }
 
+/// Recipe for the sci-fi supply crate.
+pub fn sci_fi_crate_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(SCI_FI_CRATE_JSON).expect("built-in sci_fi_crate recipe is valid")
+}
+
+/// Recipe for the medieval tower.
+pub fn medieval_tower_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(MEDIEVAL_TOWER_JSON).expect("built-in medieval_tower recipe is valid")
+}
+
+/// Recipe for the mechanical quad-rotor drone.
+pub fn mech_drone_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(MECH_DRONE_JSON).expect("built-in mech_drone recipe is valid")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,7 +614,7 @@ mod tests {
     #[test]
     fn all_builtin_recipes_parse_and_roundtrip() {
         let recipes = builtin_recipes().unwrap();
-        assert_eq!(recipes.len(), 3);
+        assert_eq!(recipes.len(), 6);
         for (recipe, name) in recipes.iter().zip(BUILTIN_RECIPE_NAMES) {
             assert_eq!(recipe.name, name);
             let json = recipe.to_json_pretty().unwrap();
@@ -366,5 +650,20 @@ mod tests {
         assert!(text.contains("sdfSmoothUnion"));
         assert!(text.contains("rotationStep"));
         assert_eq!(pedestal.materials.len(), 3);
+
+        assert!(
+            sci_fi_crate_recipe()
+                .to_json()
+                .unwrap()
+                .contains("sdfIntersect")
+        );
+        let tower = medieval_tower_recipe().to_json().unwrap();
+        assert!(tower.contains("cone") && tower.contains("sdfSubtract"));
+        assert!(
+            mech_drone_recipe()
+                .to_json()
+                .unwrap()
+                .contains("rotationStep")
+        );
     }
 }

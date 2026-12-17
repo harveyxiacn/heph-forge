@@ -30,7 +30,9 @@ pub enum ForgeError {
     #[error("invalid GLB: {0}")]
     InvalidGlb(String),
     /// A requested built-in recipe does not exist.
-    #[error("unknown built-in recipe `{0}` (available: gate_arch, kart_chassis, spatial_pedestal)")]
+    #[error(
+        "unknown built-in recipe `{0}` (available: gate_arch, kart_chassis, spatial_pedestal, sci_fi_crate, medieval_tower, mech_drone)"
+    )]
     UnknownBuiltin(String),
     /// A requested LOD index is out of range.
     #[error("LOD index {0} is out of range (valid: 0..=2)")]

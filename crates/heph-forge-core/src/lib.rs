@@ -40,7 +40,12 @@
 //! ```
 //!
 //! Built-in recipes: [`assets::gate_arch_recipe`],
-//! [`assets::kart_chassis_recipe`], [`assets::spatial_pedestal_recipe`].
+//! [`assets::kart_chassis_recipe`], [`assets::spatial_pedestal_recipe`],
+//! [`assets::sci_fi_crate_recipe`], [`assets::medieval_tower_recipe`],
+//! [`assets::mech_drone_recipe`].
+//!
+//! Besides `.glb` ([`export_glb`]) the kernel exports Wavefront OBJ+MTL
+//! ([`export_obj`]) and OpenUSD ASCII ([`export_usda`]).
 
 #![forbid(unsafe_code)]
 
@@ -50,8 +55,10 @@ pub mod error;
 pub mod glb;
 pub mod math;
 pub mod mesh;
+pub mod obj;
 pub mod pipeline;
 pub mod recipe;
+pub mod usda;
 
 mod primitives;
 mod sdf;
@@ -64,6 +71,7 @@ pub use error::{ForgeError, Result};
 pub use glb::{GlbInfo, validate_glb};
 pub use math::Axis;
 pub use mesh::{Mesh, SubMesh};
+pub use obj::export_obj;
 pub use pipeline::{
     AssetStats, BuildTimings, ForgedAsset, LOD_COUNT, MAX_RAW_TRIANGLES, blake3_hex, build_asset,
     build_asset_json, build_glb, export_glb,
@@ -73,3 +81,4 @@ pub use recipe::{
     SdfBounds, SdfSampling, SurfaceOptions,
 };
 pub use sdf::DEFAULT_SDF_RESOLUTION;
+pub use usda::export_usda;
