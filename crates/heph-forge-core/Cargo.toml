@@ -1,0 +1,19 @@
+[package]
+name = "heph-forge-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Heph Forge core: deterministic AI-native procedural 3D modeling kernel (CSG/SDF/LOD/Colliders/glTF 2.0)"
+
+[lib]
+name = "heph_forge"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+blake3 = { workspace = true }
+thiserror = { workspace = true }
