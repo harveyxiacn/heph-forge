@@ -1,0 +1,28 @@
+[package]
+name = "heph-forge-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "heph-forge command line: build/inspect/bench Heph Forge recipes, run the MCP server or a Three.js preview server"
+
+[lib]
+name = "heph_forge_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "heph-forge"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+heph-forge-core = { path = "../heph-forge-core" }
+heph-forge-mcp = { path = "../heph-forge-mcp" }
+serde_json = { workspace = true }
+clap = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

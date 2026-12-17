@@ -1,0 +1,21 @@
+[package]
+name = "heph-forge-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Heph Forge MCP server (JSON-RPC 2.0 over stdio) exposing the forge.* modeling tools to AI agents"
+
+[lib]
+name = "heph_forge_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "heph-forge-mcp"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+heph-forge-core = { path = "../heph-forge-core" }
+serde_json = { workspace = true }
