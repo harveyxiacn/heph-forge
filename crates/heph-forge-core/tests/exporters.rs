@@ -1,5 +1,5 @@
 //! Syntax, consistency and determinism tests for the OBJ/MTL/USDA exporters
-//! plus end-to-end checks for all six built-in recipes.
+//! plus end-to-end checks for all nine built-in recipes.
 
 use heph_forge::assets::{self, BUILTIN_RECIPE_NAMES};
 use heph_forge::{ForgeError, LOD_COUNT, build_asset, export_obj, export_usda, validate_glb};
@@ -165,9 +165,16 @@ fn check_usda(usda: &str, name: &str) -> usize {
 }
 
 #[test]
-fn six_builtin_recipes_are_registered() {
-    assert_eq!(BUILTIN_RECIPE_NAMES.len(), 6);
-    for n in ["sci_fi_crate", "medieval_tower", "mech_drone"] {
+fn nine_builtin_recipes_are_registered() {
+    assert_eq!(BUILTIN_RECIPE_NAMES.len(), 9);
+    for n in [
+        "sci_fi_crate",
+        "medieval_tower",
+        "mech_drone",
+        "rust_spider",
+        "patrol_hound",
+        "elemental_fox",
+    ] {
         assert!(BUILTIN_RECIPE_NAMES.contains(&n));
         assert_eq!(assets::builtin_recipe(n).unwrap().name, n);
     }
@@ -209,7 +216,14 @@ fn all_builtins_build_with_valid_lods_colliders_and_glb() {
 
 #[test]
 fn new_presets_use_multiple_materials_and_report_timings() {
-    for name in ["sci_fi_crate", "medieval_tower", "mech_drone"] {
+    for name in [
+        "sci_fi_crate",
+        "medieval_tower",
+        "mech_drone",
+        "rust_spider",
+        "patrol_hound",
+        "elemental_fox",
+    ] {
         let asset = forge(name);
         assert!(asset.materials.len() >= 3, "{name}");
         assert!(asset.lods[0].submesh_count() >= 3, "{name}");
