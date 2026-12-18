@@ -11,8 +11,13 @@ use crate::error::{ForgeError, Result};
 use crate::mesh::Mesh;
 use crate::pipeline::AssetStats;
 use crate::recipe::MaterialDef;
+use crate::rig::{
+    BoneDef, bone_local_translation, compute_inverse_bind_matrices, compute_skin_weights,
+};
+use crate::texture::{TexturePattern, bake_pattern_png};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub const GLB_MAGIC: [u8; 4] = *b"glTF";
 pub const GLB_VERSION: u32 = 2;
@@ -20,8 +25,10 @@ pub const CHUNK_JSON: u32 = 0x4E4F_534A;
 pub const CHUNK_BIN: u32 = 0x004E_4942;
 const TARGET_ARRAY_BUFFER: u32 = 34962;
 const TARGET_ELEMENT_ARRAY_BUFFER: u32 = 34963;
+const COMPONENT_UNSIGNED_SHORT: u32 = 5123;
 const COMPONENT_UNSIGNED_INT: u32 = 5125;
 const COMPONENT_FLOAT: u32 = 5126;
+const EXT_EMISSIVE_STRENGTH: &str = "KHR_materials_emissive_strength";
 
 // ---------------------------------------------------------------------------
 // Serialization model (field order is fixed for byte-identical output).
@@ -30,11 +37,21 @@ const COMPONENT_FLOAT: u32 = 5126;
 #[derive(Serialize)]
 struct GltfJson {
     asset: AssetJson,
+    #[serde(rename = "extensionsUsed", skip_serializing_if = "Vec::is_empty")]
+    extensions_used: Vec<&'static str>,
     scene: usize,
     scenes: Vec<SceneJson>,
     nodes: Vec<NodeJson>,
     meshes: Vec<MeshJson>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skins: Vec<SkinJson>,
     materials: Vec<MaterialJson>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    textures: Vec<TextureJson>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    images: Vec<ImageJson>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    samplers: Vec<SamplerJson>,
     accessors: Vec<AccessorJson>,
     #[serde(rename = "bufferViews")]
     buffer_views: Vec<BufferViewJson>,
@@ -85,7 +102,24 @@ struct SceneJson {
 #[derive(Serialize)]
 struct NodeJson {
     name: String,
-    mesh: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mesh: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skin: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    translation: Option<[f32; 3]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    children: Vec<usize>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SkinJson {
+    name: String,
+    inverse_bind_matrices: usize,
+    joints: Vec<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skeleton: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -110,6 +144,10 @@ struct AttributesJson {
     normal: usize,
     #[serde(rename = "TEXCOORD_0")]
     texcoord_0: usize,
+    #[serde(rename = "JOINTS_0", skip_serializing_if = "Option::is_none")]
+    joints_0: Option<usize>,
+    #[serde(rename = "WEIGHTS_0", skip_serializing_if = "Option::is_none")]
+    weights_0: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -120,14 +158,57 @@ struct MaterialJson {
     emissive_factor: [f32; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     alpha_mode: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extensions: Option<MaterialExtensionsJson>,
+}
+
+#[derive(Serialize)]
+struct MaterialExtensionsJson {
+    #[serde(rename = "KHR_materials_emissive_strength")]
+    khr_materials_emissive_strength: EmissiveStrengthJson,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EmissiveStrengthJson {
+    emissive_strength: f32,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PbrJson {
     base_color_factor: [f32; 4],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base_color_texture: Option<TextureInfoJson>,
     metallic_factor: f32,
     roughness_factor: f32,
+}
+
+#[derive(Serialize)]
+struct TextureInfoJson {
+    index: usize,
+}
+
+#[derive(Serialize)]
+struct TextureJson {
+    sampler: usize,
+    source: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImageJson {
+    buffer_view: usize,
+    mime_type: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SamplerJson {
+    mag_filter: u32,
+    min_filter: u32,
+    wrap_s: u32,
+    wrap_t: u32,
 }
 
 #[derive(Serialize)]
@@ -150,7 +231,8 @@ struct BufferViewJson {
     buffer: usize,
     byte_offset: usize,
     byte_length: usize,
-    target: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -207,7 +289,41 @@ impl BinBuilder {
         }
     }
 
-    fn add_view(&mut self, start: usize, target: u32) -> usize {
+    fn push_u16x4(&mut self, values: &[[u16; 4]]) {
+        self.pad_to_4();
+        for v in values {
+            for c in v {
+                self.data.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+    }
+
+    fn push_f32x4(&mut self, values: &[[f32; 4]]) {
+        self.pad_to_4();
+        for v in values {
+            for c in v {
+                self.data.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+    }
+
+    fn push_mat4(&mut self, values: &[[f32; 16]]) {
+        self.pad_to_4();
+        for m in values {
+            for c in m {
+                self.data.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+    }
+
+    fn push_bytes(&mut self, bytes: &[u8]) -> usize {
+        self.pad_to_4();
+        let start = self.data.len();
+        self.data.extend_from_slice(bytes);
+        start
+    }
+
+    fn add_view(&mut self, start: usize, target: Option<u32>) -> usize {
         let byte_length = self.data.len() - start;
         let index = self.views.len();
         self.views.push(BufferViewJson {
@@ -242,6 +358,7 @@ fn clean_array4(v: [f32; 4]) -> [f32; 4] {
 pub(crate) fn build_glb(
     recipe_name: &str,
     materials: &[MaterialDef],
+    skeleton: &[BoneDef],
     lods: &[Mesh; 3],
     colliders: &Colliders,
     stats: &AssetStats,
@@ -294,9 +411,10 @@ pub(crate) fn build_glb(
             }
         }
         let pos_accessor = accessors.len();
+        bin.pad_to_4();
         let start = bin.data.len();
         bin.push_f32x3(&sm.positions);
-        let view = bin.add_view(start, TARGET_ARRAY_BUFFER);
+        let view = bin.add_view(start, Some(TARGET_ARRAY_BUFFER));
         accessors.push(AccessorJson {
             buffer_view: view,
             component_type: COMPONENT_FLOAT,
@@ -315,9 +433,10 @@ pub(crate) fn build_glb(
             }
         }
         let nrm_accessor = accessors.len();
+        bin.pad_to_4();
         let start = bin.data.len();
         bin.push_f32x3(&sm.normals);
-        let view = bin.add_view(start, TARGET_ARRAY_BUFFER);
+        let view = bin.add_view(start, Some(TARGET_ARRAY_BUFFER));
         accessors.push(AccessorJson {
             buffer_view: view,
             component_type: COMPONENT_FLOAT,
@@ -336,9 +455,10 @@ pub(crate) fn build_glb(
             }
         }
         let uv_accessor = accessors.len();
+        bin.pad_to_4();
         let start = bin.data.len();
         bin.push_f32x2(&sm.uvs);
-        let view = bin.add_view(start, TARGET_ARRAY_BUFFER);
+        let view = bin.add_view(start, Some(TARGET_ARRAY_BUFFER));
         accessors.push(AccessorJson {
             buffer_view: view,
             component_type: COMPONENT_FLOAT,
@@ -348,11 +468,47 @@ pub(crate) fn build_glb(
             max: None,
         });
 
+        // Optional skinning attributes (JOINTS_0 + WEIGHTS_0) when skeleton is present.
+        let (joints_0, weights_0) = if !skeleton.is_empty() {
+            let sw = compute_skin_weights(&sm.positions, skeleton);
+            let joints_accessor = accessors.len();
+            bin.pad_to_4();
+            let start = bin.data.len();
+            bin.push_u16x4(&sw.joints);
+            let view = bin.add_view(start, Some(TARGET_ARRAY_BUFFER));
+            accessors.push(AccessorJson {
+                buffer_view: view,
+                component_type: COMPONENT_UNSIGNED_SHORT,
+                count: vertex_count,
+                kind: "VEC4",
+                min: None,
+                max: None,
+            });
+
+            let weights_accessor = accessors.len();
+            bin.pad_to_4();
+            let start = bin.data.len();
+            bin.push_f32x4(&sw.weights);
+            let view = bin.add_view(start, Some(TARGET_ARRAY_BUFFER));
+            accessors.push(AccessorJson {
+                buffer_view: view,
+                component_type: COMPONENT_FLOAT,
+                count: vertex_count,
+                kind: "VEC4",
+                min: None,
+                max: None,
+            });
+            (Some(joints_accessor), Some(weights_accessor))
+        } else {
+            (None, None)
+        };
+
         // INDICES (unsigned 32-bit triangle list)
         let idx_accessor = accessors.len();
+        bin.pad_to_4();
         let start = bin.data.len();
         bin.push_u32(&sm.indices);
-        let view = bin.add_view(start, TARGET_ELEMENT_ARRAY_BUFFER);
+        let view = bin.add_view(start, Some(TARGET_ELEMENT_ARRAY_BUFFER));
         accessors.push(AccessorJson {
             buffer_view: view,
             component_type: COMPONENT_UNSIGNED_INT,
@@ -367,6 +523,8 @@ pub(crate) fn build_glb(
                 position: pos_accessor,
                 normal: nrm_accessor,
                 texcoord_0: uv_accessor,
+                joints_0,
+                weights_0,
             },
             indices: idx_accessor,
             material: sm.material,
@@ -380,28 +538,143 @@ pub(crate) fn build_glb(
         ));
     }
 
-    // Pad the BIN payload to a 4-byte boundary; the declared buffer length
-    // matches the padded BIN chunk so views and chunk sizes agree exactly.
-    bin.pad_to_4();
+    // Optional skeleton nodes & skin (inverseBindMatrices).
+    let mut nodes: Vec<NodeJson> = Vec::with_capacity(1 + skeleton.len());
+    let mut scene_nodes: Vec<usize> = vec![0];
+    let mut skins: Vec<SkinJson> = Vec::new();
+    nodes.push(NodeJson {
+        name: lod_name.clone(),
+        mesh: Some(0),
+        skin: if skeleton.is_empty() { None } else { Some(0) },
+        translation: None,
+        children: Vec::new(),
+    });
+    if !skeleton.is_empty() {
+        let ibms = compute_inverse_bind_matrices(skeleton);
+        let ibm_accessor = accessors.len();
+        bin.pad_to_4();
+        let start = bin.data.len();
+        bin.push_mat4(&ibms);
+        let view = bin.add_view(start, None);
+        accessors.push(AccessorJson {
+            buffer_view: view,
+            component_type: COMPONENT_FLOAT,
+            count: skeleton.len(),
+            kind: "MAT4",
+            min: None,
+            max: None,
+        });
 
+        let mut children_per_bone: Vec<Vec<usize>> = vec![Vec::new(); skeleton.len()];
+        let mut first_root: Option<usize> = None;
+        for (bi, bone) in skeleton.iter().enumerate() {
+            let node_idx = 1 + bi;
+            match bone.parent {
+                Some(p) => children_per_bone[p].push(node_idx),
+                None => {
+                    scene_nodes.push(node_idx);
+                    if first_root.is_none() {
+                        first_root = Some(node_idx);
+                    }
+                }
+            }
+        }
+        for (bi, bone) in skeleton.iter().enumerate() {
+            nodes.push(NodeJson {
+                name: bone.name.clone(),
+                mesh: None,
+                skin: None,
+                translation: Some(bone_local_translation(skeleton, bi)),
+                children: std::mem::take(&mut children_per_bone[bi]),
+            });
+        }
+        skins.push(SkinJson {
+            name: format!("{recipe_name}_skeleton"),
+            inverse_bind_matrices: ibm_accessor,
+            joints: (1..=skeleton.len()).collect(),
+            skeleton: first_root,
+        });
+    }
+
+    // Optional procedural PBR textures embedded as 64x64 uncompressed PNGs.
+    let mut images: Vec<ImageJson> = Vec::new();
+    let mut textures: Vec<TextureJson> = Vec::new();
+    let mut samplers: Vec<SamplerJson> = Vec::new();
+    let mut pattern_to_tex: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut bake_or_get_texture = |pattern: TexturePattern| -> usize {
+        let key = pattern.as_str();
+        if let Some(&idx) = pattern_to_tex.get(key) {
+            return idx;
+        }
+        if samplers.is_empty() {
+            samplers.push(SamplerJson {
+                mag_filter: 9729,
+                min_filter: 9987,
+                wrap_s: 10497,
+                wrap_t: 10497,
+            });
+        }
+        let png = bake_pattern_png(pattern);
+        let start = bin.push_bytes(&png);
+        let view = bin.add_view(start, None);
+        let image_idx = images.len();
+        images.push(ImageJson {
+            buffer_view: view,
+            mime_type: "image/png",
+        });
+        let tex_idx = textures.len();
+        textures.push(TextureJson {
+            sampler: 0,
+            source: image_idx,
+        });
+        pattern_to_tex.insert(key, tex_idx);
+        tex_idx
+    };
+
+    let mut uses_emissive_strength = false;
     let materials_json: Vec<MaterialJson> = materials
         .iter()
         .map(|m| {
             let base = clean_array4(m.base_color);
             let emissive = clean_array3(m.emissive);
             let has_alpha = base[3] < 1.0;
+            let base_color_texture = m.pattern.map(|p| TextureInfoJson {
+                index: bake_or_get_texture(p),
+            });
+            let extensions = match m.emissive_strength {
+                Some(strength) if strength > 1.0 => {
+                    uses_emissive_strength = true;
+                    Some(MaterialExtensionsJson {
+                        khr_materials_emissive_strength: EmissiveStrengthJson {
+                            emissive_strength: clean_zero(strength),
+                        },
+                    })
+                }
+                _ => None,
+            };
             MaterialJson {
                 name: m.name.clone(),
                 pbr_metallic_roughness: PbrJson {
                     base_color_factor: base,
+                    base_color_texture,
                     metallic_factor: clean_zero(m.metallic),
                     roughness_factor: clean_zero(m.roughness),
                 },
                 emissive_factor: emissive,
                 alpha_mode: if has_alpha { Some("BLEND") } else { None },
+                extensions,
             }
         })
         .collect();
+
+    // Pad the BIN payload to a 4-byte boundary; the declared buffer length
+    // matches the padded BIN chunk so views and chunk sizes agree exactly.
+    bin.pad_to_4();
+
+    let mut extensions_used = Vec::new();
+    if uses_emissive_strength {
+        extensions_used.push(EXT_EMISSIVE_STRENGTH);
+    }
 
     let lods_json: Vec<LodInfoJson> = (0..3)
         .map(|i| LodInfoJson {
@@ -436,20 +709,22 @@ pub(crate) fn build_glb(
             generator: format!("Heph Forge (heph-forge {})", env!("CARGO_PKG_VERSION")),
             extras,
         },
+        extensions_used,
         scene: 0,
         scenes: vec![SceneJson {
             name: recipe_name.to_string(),
-            nodes: vec![0],
+            nodes: scene_nodes,
         }],
-        nodes: vec![NodeJson {
-            name: lod_name.clone(),
-            mesh: 0,
-        }],
+        nodes,
         meshes: vec![MeshJson {
             name: lod_name,
             primitives,
         }],
+        skins,
         materials: materials_json,
+        textures,
+        images,
+        samplers,
         accessors,
         buffer_views: bin.views,
         buffers: vec![BufferJson {
@@ -916,6 +1191,105 @@ pub fn validate_glb(bytes: &[u8]) -> Result<GlbInfo> {
                 )));
             }
         }
+        if let Some(ext) = material
+            .get("extensions")
+            .and_then(|e| e.get(EXT_EMISSIVE_STRENGTH))
+        {
+            let strength = json_f64(
+                ext.get("emissiveStrength").ok_or_else(|| {
+                    invalid(format!(
+                        "material {mi} KHR_materials_emissive_strength missing emissiveStrength"
+                    ))
+                })?,
+                "emissiveStrength",
+            )?;
+            if strength < 0.0 {
+                return Err(invalid(format!(
+                    "material {mi} emissiveStrength must be non-negative"
+                )));
+            }
+        }
+    }
+
+    // Optional images, samplers and textures.
+    let image_count = if let Some(images_val) = json.get("images") {
+        let images_arr = images_val
+            .as_array()
+            .ok_or_else(|| invalid("`images` must be an array"))?;
+        for (ii, img) in images_arr.iter().enumerate() {
+            let view = json_usize(
+                img.get("bufferView")
+                    .ok_or_else(|| invalid(format!("image {ii} missing bufferView")))?,
+                "image.bufferView",
+            )?;
+            if view >= views.len() {
+                return Err(invalid(format!(
+                    "image {ii} references missing bufferView {view}"
+                )));
+            }
+            let (off, len, _) = views[view];
+            let payload = bin
+                .get(off..off + len)
+                .ok_or_else(|| invalid(format!("image {ii} exceeds BIN chunk")))?;
+            if img.get("mimeType").and_then(Value::as_str) == Some("image/png")
+                && (payload.len() < 8 || payload[0..8] != [137, 80, 78, 71, 13, 10, 26, 10])
+            {
+                return Err(invalid(format!(
+                    "image {ii} does not have a valid PNG header"
+                )));
+            }
+        }
+        images_arr.len()
+    } else {
+        0
+    };
+    let sampler_count = json
+        .get("samplers")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let texture_count = if let Some(textures_val) = json.get("textures") {
+        let textures_arr = textures_val
+            .as_array()
+            .ok_or_else(|| invalid("`textures` must be an array"))?;
+        for (ti, tex) in textures_arr.iter().enumerate() {
+            if let Some(src) = tex.get("source") {
+                let si = json_usize(src, "texture.source")?;
+                if si >= image_count {
+                    return Err(invalid(format!(
+                        "texture {ti} references missing image {si}"
+                    )));
+                }
+            }
+            if let Some(samp) = tex.get("sampler") {
+                let si = json_usize(samp, "texture.sampler")?;
+                if si >= sampler_count {
+                    return Err(invalid(format!(
+                        "texture {ti} references missing sampler {si}"
+                    )));
+                }
+            }
+        }
+        textures_arr.len()
+    } else {
+        0
+    };
+    for (mi, material) in materials_json.iter().enumerate() {
+        if let Some(tex_info) = material
+            .get("pbrMetallicRoughness")
+            .and_then(|p| p.get("baseColorTexture"))
+        {
+            let ti = json_usize(
+                tex_info.get("index").ok_or_else(|| {
+                    invalid(format!("material {mi} baseColorTexture missing index"))
+                })?,
+                "baseColorTexture.index",
+            )?;
+            if ti >= texture_count {
+                return Err(invalid(format!(
+                    "material {mi} baseColorTexture references missing texture {ti}"
+                )));
+            }
+        }
     }
 
     // Nodes, scenes and meshes.
@@ -951,6 +1325,66 @@ pub fn validate_glb(bytes: &[u8]) -> Result<GlbInfo> {
             let mi = json_usize(mesh_idx, "node.mesh")?;
             if mi >= meshes_json.len() {
                 return Err(invalid(format!("node {ni} references missing mesh {mi}")));
+            }
+        }
+        if let Some(children) = node.get("children") {
+            let arr = children
+                .as_array()
+                .ok_or_else(|| invalid(format!("node {ni} children must be an array")))?;
+            for c in arr {
+                let ci = json_usize(c, "node.children[]")?;
+                if ci >= nodes.len() {
+                    return Err(invalid(format!("node {ni} references missing child {ci}")));
+                }
+            }
+        }
+    }
+    let skin_count = if let Some(skins_val) = json.get("skins") {
+        let skins_arr = skins_val
+            .as_array()
+            .ok_or_else(|| invalid("`skins` must be an array"))?;
+        for (si, skin) in skins_arr.iter().enumerate() {
+            let joints = json_array(skin, "joints")
+                .map_err(|_| invalid(format!("skin {si} missing `joints` array")))?;
+            if joints.is_empty() {
+                return Err(invalid(format!("skin {si} has no joints")));
+            }
+            for j in joints {
+                let ji = json_usize(j, "skin.joints[]")?;
+                if ji >= nodes.len() {
+                    return Err(invalid(format!(
+                        "skin {si} references missing joint node {ji}"
+                    )));
+                }
+            }
+            if let Some(ibm) = skin.get("inverseBindMatrices") {
+                let ai = json_usize(ibm, "skin.inverseBindMatrices")?;
+                let acc = accessors.get(ai).ok_or_else(|| {
+                    invalid(format!("skin {si} references missing IBM accessor {ai}"))
+                })?;
+                if acc.kind != "MAT4" || acc.component_type != COMPONENT_FLOAT {
+                    return Err(invalid(format!(
+                        "skin {si} inverseBindMatrices must be FLOAT MAT4"
+                    )));
+                }
+                if acc.count != joints.len() {
+                    return Err(invalid(format!(
+                        "skin {si} inverseBindMatrices count {} != joints count {}",
+                        acc.count,
+                        joints.len()
+                    )));
+                }
+            }
+        }
+        skins_arr.len()
+    } else {
+        0
+    };
+    for (ni, node) in nodes.iter().enumerate() {
+        if let Some(skin_idx) = node.get("skin") {
+            let si = json_usize(skin_idx, "node.skin")?;
+            if si >= skin_count {
+                return Err(invalid(format!("node {ni} references missing skin {si}")));
             }
         }
     }
@@ -1074,6 +1508,25 @@ pub fn validate_glb(bytes: &[u8]) -> Result<GlbInfo> {
                     )));
                 }
             }
+            // Optional JOINTS_0 / WEIGHTS_0 skinning attributes.
+            if attrs.contains_key("JOINTS_0") || attrs.contains_key("WEIGHTS_0") {
+                let j_ai = attr_accessor("JOINTS_0", "VEC4", COMPONENT_UNSIGNED_SHORT)?;
+                let w_ai = attr_accessor("WEIGHTS_0", "VEC4", COMPONENT_FLOAT)?;
+                if accessors[j_ai].count != vcount || accessors[w_ai].count != vcount {
+                    return Err(invalid(format!(
+                        "{ctx}: JOINTS_0/WEIGHTS_0 counts differ from POSITION"
+                    )));
+                }
+                for vi in 0..vcount {
+                    let w = accessors[w_ai].read_element(bin, &plain_views, vi)?;
+                    let sum: f64 = w.iter().sum();
+                    if !sum.is_finite() || (sum - 1.0).abs() > 1.0e-3 {
+                        return Err(invalid(format!(
+                            "{ctx}: WEIGHTS_0 vertex {vi} sum {sum} is not normalized"
+                        )));
+                    }
+                }
+            }
 
             // Indices.
             let idx_ai = json_usize(
@@ -1169,6 +1622,8 @@ mod tests {
                 metallic: 0.25,
                 roughness: 0.4,
                 emissive: [0.5, 0.25, 0.0],
+                emissive_strength: None,
+                pattern: None,
             },
         ];
         ([mesh.clone(), mesh.clone(), mesh], colliders, stats, mats)
@@ -1177,7 +1632,17 @@ mod tests {
     #[test]
     fn glb_header_chunks_and_padding_are_valid() {
         let (lods, colliders, stats, mats) = sample_parts();
-        let glb = build_glb("sample", &mats, &lods, &colliders, &stats, "deadbeef", 0).unwrap();
+        let glb = build_glb(
+            "sample",
+            &mats,
+            &[],
+            &lods,
+            &colliders,
+            &stats,
+            "deadbeef",
+            0,
+        )
+        .unwrap();
         assert_eq!(&glb[0..4], b"glTF");
         assert_eq!(u32::from_le_bytes([glb[4], glb[5], glb[6], glb[7]]), 2);
         assert_eq!(
@@ -1218,19 +1683,19 @@ mod tests {
     #[test]
     fn glb_is_byte_identical_across_exports_and_lod_switch() {
         let (lods, colliders, stats, mats) = sample_parts();
-        let a = build_glb("sample", &mats, &lods, &colliders, &stats, "h", 0).unwrap();
-        let b = build_glb("sample", &mats, &lods, &colliders, &stats, "h", 0).unwrap();
+        let a = build_glb("sample", &mats, &[], &lods, &colliders, &stats, "h", 0).unwrap();
+        let b = build_glb("sample", &mats, &[], &lods, &colliders, &stats, "h", 0).unwrap();
         assert_eq!(a, b);
-        let lod2 = build_glb("sample", &mats, &lods, &colliders, &stats, "h", 2).unwrap();
+        let lod2 = build_glb("sample", &mats, &[], &lods, &colliders, &stats, "h", 2).unwrap();
         let info = validate_glb(&lod2).unwrap();
         assert_eq!(info.json["asset"]["extras"]["lod"], 2);
-        assert!(build_glb("sample", &mats, &lods, &colliders, &stats, "h", 3).is_err());
+        assert!(build_glb("sample", &mats, &[], &lods, &colliders, &stats, "h", 3).is_err());
     }
 
     #[test]
     fn validate_glb_rejects_corruption() {
         let (lods, colliders, stats, mats) = sample_parts();
-        let glb = build_glb("sample", &mats, &lods, &colliders, &stats, "h", 0).unwrap();
+        let glb = build_glb("sample", &mats, &[], &lods, &colliders, &stats, "h", 0).unwrap();
 
         let mut bad_magic = glb.clone();
         bad_magic[0] = b'X';
@@ -1271,6 +1736,6 @@ mod tests {
     fn export_rejects_out_of_range_material() {
         let (mut lods, colliders, stats, mats) = sample_parts();
         lods[0].submeshes[0].material = 7;
-        assert!(build_glb("sample", &mats, &lods, &colliders, &stats, "h", 0).is_err());
+        assert!(build_glb("sample", &mats, &[], &lods, &colliders, &stats, "h", 0).is_err());
     }
 }

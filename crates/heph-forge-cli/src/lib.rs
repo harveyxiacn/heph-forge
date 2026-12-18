@@ -201,8 +201,11 @@ pub fn starter_recipe(name: &str) -> ForgeRecipe {
             metallic: 0.0,
             roughness: 0.6,
             emissive: [0.0; 3],
+            emissive_strength: None,
+            pattern: None,
         }],
         surface: Default::default(),
+        skeleton: Vec::new(),
         root: Node::Box {
             size: [1.0, 1.0, 1.0],
             material: Some("base".to_string()),

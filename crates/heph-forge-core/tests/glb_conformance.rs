@@ -83,10 +83,24 @@ fn check_glb(bytes: &[u8], asset: &ForgedAsset, lod: usize) {
     assert_eq!(scenes.len(), 1);
     assert_eq!(scenes[0]["name"].as_str(), Some(asset.recipe_name.as_str()));
     let scene_nodes = scenes[0]["nodes"].as_array().expect("scene nodes");
-    assert_eq!(scene_nodes.len(), 1);
+    if asset.skeleton.is_empty() {
+        assert_eq!(scene_nodes.len(), 1);
+    } else {
+        let root_bones = asset.skeleton.iter().filter(|b| b.parent.is_none()).count();
+        assert_eq!(scene_nodes.len(), 1 + root_bones);
+    }
     let root_node = scene_nodes[0].as_u64().unwrap() as usize;
     assert!(root_node < json["nodes"].as_array().unwrap().len());
     let mesh_index = json["nodes"][root_node]["mesh"].as_u64().unwrap() as usize;
+    if !asset.skeleton.is_empty() {
+        assert_eq!(json["nodes"][root_node]["skin"].as_u64(), Some(0));
+        let skins = json["skins"].as_array().expect("skins");
+        assert_eq!(skins.len(), 1);
+        assert_eq!(
+            skins[0]["joints"].as_array().unwrap().len(),
+            asset.skeleton.len()
+        );
+    }
     assert_eq!(
         json["nodes"][root_node]["name"].as_str(),
         Some(format!("{}_LOD{lod}", asset.recipe_name).as_str())
@@ -133,6 +147,19 @@ fn check_glb(bytes: &[u8], asset: &ForgedAsset, lod: usize) {
         } else {
             assert!(mat_json.get("alphaMode").is_none());
         }
+        if let Some(strength) = mat_def.emissive_strength
+            && strength > 1.0
+        {
+            let got = mat_json["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"]
+                .as_f64()
+                .expect("emissiveStrength") as f32;
+            assert!((got - strength).abs() < 1e-5);
+        }
+        if mat_def.pattern.is_some() {
+            assert!(pbr.get("baseColorTexture").is_some());
+        } else {
+            assert!(pbr.get("baseColorTexture").is_none());
+        }
     }
 
     // --- primitives & accessors ----------------------------------------
@@ -141,9 +168,14 @@ fn check_glb(bytes: &[u8], asset: &ForgedAsset, lod: usize) {
     assert!(!primitives.is_empty());
     let view_count = json["bufferViews"].as_array().unwrap().len();
     let accessor_count = json["accessors"].as_array().unwrap().len();
+    let image_count = json
+        .get("images")
+        .and_then(|v| v.as_array())
+        .map_or(0, Vec::len);
     assert_eq!(
-        view_count, accessor_count,
-        "one unshared bufferView per accessor"
+        view_count,
+        accessor_count + image_count,
+        "one unshared bufferView per accessor and embedded image"
     );
 
     let mut total_tris = 0usize;
@@ -160,7 +192,13 @@ fn check_glb(bytes: &[u8], asset: &ForgedAsset, lod: usize) {
         assert!(attrs.contains_key("POSITION"));
         assert!(attrs.contains_key("NORMAL"));
         assert!(attrs.contains_key("TEXCOORD_0"));
-        assert_eq!(attrs.len(), 3, "unexpected extra attribute");
+        if asset.skeleton.is_empty() {
+            assert_eq!(attrs.len(), 3, "unexpected extra attribute");
+        } else {
+            assert!(attrs.contains_key("JOINTS_0"));
+            assert!(attrs.contains_key("WEIGHTS_0"));
+            assert_eq!(attrs.len(), 5, "unexpected extra attribute on rigged mesh");
+        }
 
         let pos_acc = prim["attributes"]["POSITION"].as_u64().unwrap() as usize;
         let nrm_acc = prim["attributes"]["NORMAL"].as_u64().unwrap() as usize;

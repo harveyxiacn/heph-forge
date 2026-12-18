@@ -165,8 +165,8 @@ fn check_usda(usda: &str, name: &str) -> usize {
 }
 
 #[test]
-fn nine_builtin_recipes_are_registered() {
-    assert_eq!(BUILTIN_RECIPE_NAMES.len(), 9);
+fn all_builtin_recipes_are_registered() {
+    assert_eq!(BUILTIN_RECIPE_NAMES.len(), 19);
     for n in [
         "sci_fi_crate",
         "medieval_tower",
@@ -174,6 +174,16 @@ fn nine_builtin_recipes_are_registered() {
         "rust_spider",
         "patrol_hound",
         "elemental_fox",
+        "ash_trainer",
+        "pikachu",
+        "charmander",
+        "charmeleon",
+        "charizard",
+        "squirtle",
+        "bulbasaur",
+        "pidgey",
+        "rattata",
+        "pallet_house",
     ] {
         assert!(BUILTIN_RECIPE_NAMES.contains(&n));
         assert_eq!(assets::builtin_recipe(n).unwrap().name, n);

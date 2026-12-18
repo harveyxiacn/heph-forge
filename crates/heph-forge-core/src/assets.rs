@@ -21,8 +21,13 @@
 use crate::error::{ForgeError, Result};
 use crate::recipe::ForgeRecipe;
 
+pub use crate::assets_v2::{
+    ASH_TRAINER_JSON, BULBASAUR_JSON, CHARIZARD_JSON, CHARMANDER_JSON, CHARMELEON_JSON,
+    PALLET_HOUSE_JSON, PIDGEY_JSON, PIKACHU_JSON, RATTATA_JSON, SQUIRTLE_JSON,
+};
+
 /// Names of all built-in recipes in their canonical order.
-pub const BUILTIN_RECIPE_NAMES: [&str; 9] = [
+pub const BUILTIN_RECIPE_NAMES: [&str; 19] = [
     "gate_arch",
     "kart_chassis",
     "spatial_pedestal",
@@ -32,6 +37,16 @@ pub const BUILTIN_RECIPE_NAMES: [&str; 9] = [
     "rust_spider",
     "patrol_hound",
     "elemental_fox",
+    "ash_trainer",
+    "pikachu",
+    "charmander",
+    "charmeleon",
+    "charizard",
+    "squirtle",
+    "bulbasaur",
+    "pidgey",
+    "rattata",
+    "pallet_house",
 ];
 
 /// Race-track gate arch.
@@ -1932,6 +1947,16 @@ pub fn builtin_recipe_json(name: &str) -> Result<&'static str> {
         "rust_spider" => Ok(RUST_SPIDER_JSON),
         "patrol_hound" => Ok(PATROL_HOUND_JSON),
         "elemental_fox" => Ok(ELEMENTAL_FOX_JSON),
+        "ash_trainer" => Ok(ASH_TRAINER_JSON),
+        "pikachu" => Ok(PIKACHU_JSON),
+        "charmander" => Ok(CHARMANDER_JSON),
+        "charmeleon" => Ok(CHARMELEON_JSON),
+        "charizard" => Ok(CHARIZARD_JSON),
+        "squirtle" => Ok(SQUIRTLE_JSON),
+        "bulbasaur" => Ok(BULBASAUR_JSON),
+        "pidgey" => Ok(PIDGEY_JSON),
+        "rattata" => Ok(RATTATA_JSON),
+        "pallet_house" => Ok(PALLET_HOUSE_JSON),
         other => Err(ForgeError::UnknownBuiltin(other.to_string())),
     }
 }
@@ -1995,6 +2020,56 @@ pub fn elemental_fox_recipe() -> ForgeRecipe {
     ForgeRecipe::from_json(ELEMENTAL_FOX_JSON).expect("built-in elemental_fox recipe is valid")
 }
 
+/// Recipe for the stylized trainer (`ash_trainer`).
+pub fn ash_trainer_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(ASH_TRAINER_JSON).expect("built-in ash_trainer recipe is valid")
+}
+
+/// Recipe for the electric mouse (`pikachu`).
+pub fn pikachu_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(PIKACHU_JSON).expect("built-in pikachu recipe is valid")
+}
+
+/// Recipe for the flame lizard (`charmander`).
+pub fn charmander_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(CHARMANDER_JSON).expect("built-in charmander recipe is valid")
+}
+
+/// Recipe for the crimson flame lizard (`charmeleon`).
+pub fn charmeleon_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(CHARMELEON_JSON).expect("built-in charmeleon recipe is valid")
+}
+
+/// Recipe for the flame dragon (`charizard`).
+pub fn charizard_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(CHARIZARD_JSON).expect("built-in charizard recipe is valid")
+}
+
+/// Recipe for the tiny turtle (`squirtle`).
+pub fn squirtle_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(SQUIRTLE_JSON).expect("built-in squirtle recipe is valid")
+}
+
+/// Recipe for the seed quadruped (`bulbasaur`).
+pub fn bulbasaur_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(BULBASAUR_JSON).expect("built-in bulbasaur recipe is valid")
+}
+
+/// Recipe for the tiny bird (`pidgey`).
+pub fn pidgey_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(PIDGEY_JSON).expect("built-in pidgey recipe is valid")
+}
+
+/// Recipe for the violet mouse (`rattata`).
+pub fn rattata_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(RATTATA_JSON).expect("built-in rattata recipe is valid")
+}
+
+/// Recipe for the Pallet Town cottage (`pallet_house`).
+pub fn pallet_house_recipe() -> ForgeRecipe {
+    ForgeRecipe::from_json(PALLET_HOUSE_JSON).expect("built-in pallet_house recipe is valid")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2002,7 +2077,7 @@ mod tests {
     #[test]
     fn all_builtin_recipes_parse_and_roundtrip() {
         let recipes = builtin_recipes().unwrap();
-        assert_eq!(recipes.len(), 9);
+        assert_eq!(recipes.len(), BUILTIN_RECIPE_NAMES.len());
         for (recipe, name) in recipes.iter().zip(BUILTIN_RECIPE_NAMES) {
             assert_eq!(recipe.name, name);
             let json = recipe.to_json_pretty().unwrap();

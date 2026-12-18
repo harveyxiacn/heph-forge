@@ -8,6 +8,7 @@ use crate::math::{Mat4, Vec3};
 use crate::mesh::{RawMesh, finalize_raw};
 use crate::primitives;
 use crate::recipe::{ForgeRecipe, MaterialDef, Node, SurfaceOptions};
+use crate::rig::BoneDef;
 use crate::sdf::{compile_sdf, marching_cubes, sample_sdf};
 use crate::simplify::{lod1_budget, lod2_budget, simplify_raw};
 use serde::{Deserialize, Serialize};
@@ -203,8 +204,10 @@ pub struct ForgedAsset {
     pub recipe_name: String,
     /// Effective materials in submesh/GLB material-index order.
     pub materials: Vec<MaterialDef>,
+    /// Optional hierarchical skeleton copied from the recipe.
+    pub skeleton: Vec<BoneDef>,
     /// Deterministic BLAKE3 content hash (64 lowercase hex chars) covering the
-    /// recipe name, materials, all three LOD meshes and all colliders.
+    /// recipe name, materials, skeleton, all three LOD meshes and all colliders.
     pub content_hash: String,
     /// BLAKE3 hash (hex) of [`ForgedAsset::glb`].
     pub glb_hash: String,
@@ -314,6 +317,7 @@ fn hash_mesh(hasher: &mut blake3::Hasher, mesh: &crate::mesh::Mesh) {
 fn compute_content_hash(
     recipe_name: &str,
     materials: &[MaterialDef],
+    skeleton: &[BoneDef],
     lods: &[crate::mesh::Mesh; 3],
     colliders: &Colliders,
 ) -> String {
@@ -330,6 +334,37 @@ fn compute_content_hash(
         hash_f32(&mut h, m.roughness);
         for c in m.emissive {
             hash_f32(&mut h, c);
+        }
+        if let Some(strength) = m.emissive_strength {
+            h.update(&[1]);
+            hash_f32(&mut h, strength);
+        } else {
+            h.update(&[0]);
+        }
+        if let Some(pattern) = m.pattern {
+            h.update(&[1]);
+            hash_str(&mut h, pattern.as_str());
+        } else {
+            h.update(&[0]);
+        }
+    }
+    if !skeleton.is_empty() {
+        h.update(b"skel\0");
+        h.update(&(skeleton.len() as u64).to_le_bytes());
+        for bone in skeleton {
+            hash_str(&mut h, &bone.name);
+            match bone.parent {
+                Some(p) => {
+                    h.update(&[1]);
+                    h.update(&(p as u64).to_le_bytes());
+                }
+                None => {
+                    h.update(&[0]);
+                }
+            }
+            for c in bone.head.iter().chain(bone.tail.iter()) {
+                hash_f32(&mut h, *c);
+            }
         }
     }
     for lod in lods {
@@ -438,10 +473,12 @@ pub fn build_asset(recipe: &ForgeRecipe) -> Result<ForgedAsset> {
     // 5. Deterministic hash + default GLB export.
     let t = Instant::now();
     let lods = [lod0, lod1, lod2];
-    let content_hash = compute_content_hash(&recipe.name, &materials, &lods, &colliders);
+    let skeleton = recipe.skeleton.clone();
+    let content_hash = compute_content_hash(&recipe.name, &materials, &skeleton, &lods, &colliders);
     let glb = build_glb_bytes(
         &recipe.name,
         &materials,
+        &skeleton,
         &lods,
         &colliders,
         &stats,
@@ -463,6 +500,7 @@ pub fn build_asset(recipe: &ForgeRecipe) -> Result<ForgedAsset> {
     Ok(ForgedAsset {
         recipe_name: recipe.name.clone(),
         materials,
+        skeleton,
         content_hash,
         glb_hash,
         lods,
@@ -492,6 +530,7 @@ pub fn export_glb(asset: &ForgedAsset, lod: usize) -> Result<Vec<u8>> {
     build_glb_bytes(
         &asset.recipe_name,
         &asset.materials,
+        &asset.skeleton,
         &asset.lods,
         &asset.colliders,
         &asset.stats,
@@ -511,6 +550,7 @@ mod tests {
             version: 1,
             materials: Vec::new(),
             surface: SurfaceOptions::default(),
+            skeleton: Vec::new(),
             root: Node::Box {
                 size: [1.0, 1.0, 1.0],
                 material: None,

@@ -26,6 +26,8 @@
 
 use crate::error::{ForgeError, Result};
 use crate::math::Axis;
+use crate::rig::{BoneDef, validate_skeleton};
+use crate::texture::TexturePattern;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -51,6 +53,9 @@ pub struct ForgeRecipe {
     /// Automatic surface processing options (normals, UV projection).
     #[serde(default)]
     pub surface: SurfaceOptions,
+    /// Optional hierarchical skeleton for automatic skinning and glTF `skins` export.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skeleton: Vec<BoneDef>,
     /// Root of the modeling node tree.
     pub root: Node,
 }
@@ -73,6 +78,17 @@ pub struct MaterialDef {
     /// Linear RGB emissive color, each component in `[0, 1]`.
     #[serde(default)]
     pub emissive: [f32; 3],
+    /// Optional HDR emissive multiplier (`0.0..=20.0`). Values `> 1.0` emit
+    /// glTF `KHR_materials_emissive_strength`.
+    #[serde(
+        default,
+        rename = "emissiveStrength",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub emissive_strength: Option<f32>,
+    /// Optional procedural 64x64 RGBA texture pattern baked and embedded into `.glb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<TexturePattern>,
 }
 
 impl Default for MaterialDef {
@@ -83,6 +99,8 @@ impl Default for MaterialDef {
             metallic: 0.0,
             roughness: default_roughness(),
             emissive: [0.0; 3],
+            emissive_strength: None,
+            pattern: None,
         }
     }
 }
@@ -545,7 +563,17 @@ impl ForgeRecipe {
                     m.name
                 )));
             }
+            if let Some(strength) = m.emissive_strength
+                && !(strength.is_finite() && (0.0..=20.0).contains(&strength))
+            {
+                return Err(ForgeError::InvalidRecipe(format!(
+                    "material `{}` emissiveStrength must be finite and within [0, 20]",
+                    m.name
+                )));
+            }
         }
+
+        validate_skeleton(&self.skeleton)?;
 
         if !(self.surface.smoothing_angle.is_finite()
             && self.surface.smoothing_angle > 0.0

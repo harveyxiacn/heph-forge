@@ -42,7 +42,8 @@
 //! Built-in recipes: [`assets::gate_arch_recipe`],
 //! [`assets::kart_chassis_recipe`], [`assets::spatial_pedestal_recipe`],
 //! [`assets::sci_fi_crate_recipe`], [`assets::medieval_tower_recipe`],
-//! [`assets::mech_drone_recipe`].
+//! [`assets::mech_drone_recipe`], [`assets::rust_spider_recipe`],
+//! [`assets::patrol_hound_recipe`], [`assets::elemental_fox_recipe`].
 //!
 //! Besides `.glb` ([`export_glb`]) the kernel exports Wavefront OBJ+MTL
 //! ([`export_obj`]) and OpenUSD ASCII ([`export_usda`]).
@@ -51,6 +52,7 @@
 
 pub mod assets;
 pub mod collider;
+pub mod creature;
 pub mod error;
 pub mod glb;
 pub mod math;
@@ -58,8 +60,11 @@ pub mod mesh;
 pub mod obj;
 pub mod pipeline;
 pub mod recipe;
+pub mod rig;
+pub mod texture;
 pub mod usda;
 
+mod assets_v2;
 mod primitives;
 mod sdf;
 mod simplify;
@@ -67,6 +72,7 @@ mod simplify;
 pub use collider::{
     AabbCollider, Colliders, ConvexHull, DEFAULT_MAX_SIMPLIFIED_VERTICES, generate_colliders,
 };
+pub use creature::{BodyPlan, CreatureGenome, generate_creature_recipe};
 pub use error::{ForgeError, Result};
 pub use glb::{GlbInfo, validate_glb};
 pub use math::Axis;
@@ -80,5 +86,11 @@ pub use recipe::{
     ForgeRecipe, MAX_ARRAY_COUNT, MAX_NODE_COUNT, MAX_NODE_DEPTH, MaterialDef, Node, Scale,
     SdfBounds, SdfSampling, SurfaceOptions,
 };
+pub use rig::{
+    BoneDef, MAX_SKELETON_BONES, SkinWeights, compute_inverse_bind_matrices, compute_skin_weights,
+};
 pub use sdf::DEFAULT_SDF_RESOLUTION;
+pub use texture::{
+    TEXTURE_SIZE, TexturePattern, bake_pattern_png, bake_pattern_rgba, encode_rgba_png,
+};
 pub use usda::export_usda;
